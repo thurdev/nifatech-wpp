@@ -31,6 +31,14 @@ const search = ref("");
 const category = ref("TODOS");
 const sort = ref<"relevance" | "price_asc" | "price_desc" | "name">("relevance");
 
+// Grid/List toggle — defaults to list (mobile + desktop), remembered per visitor.
+const view = useCookie<"grid" | "list">("nifa_view", { default: () => "list" });
+const containerClass = computed(() =>
+  view.value === "list"
+    ? "flex flex-col gap-3"
+    : "grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5",
+);
+
 const priceOf = (p: Product) =>
   isReseller.value
     ? p.price_nt && p.price_nt > 0
@@ -168,31 +176,71 @@ useSeoMeta({
           icon="i-lucide-arrow-up-down"
           class="min-w-[9rem]"
         />
-        <span
-          v-if="!pending"
-          class="ml-auto text-xs text-[var(--ui-text-muted)] tabular-nums"
-        >
-          {{ filtered.length }} produto{{ filtered.length !== 1 ? "s" : "" }}
-        </span>
+        <div class="ml-auto flex items-center gap-3">
+          <!-- Grid / List toggle -->
+          <div class="flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.08]">
+            <button
+              type="button"
+              aria-label="Ver em lista"
+              class="flex items-center justify-center w-8 h-8 rounded-md transition-all cursor-pointer"
+              :class="view === 'list' ? 'bg-[#13f2f2]/12 text-[#13f2f2]' : 'text-[var(--ui-text-muted)] hover:text-white'"
+              @click="view = 'list'"
+            >
+              <UIcon name="i-lucide-list" class="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              aria-label="Ver em grelha"
+              class="flex items-center justify-center w-8 h-8 rounded-md transition-all cursor-pointer"
+              :class="view === 'grid' ? 'bg-[#13f2f2]/12 text-[#13f2f2]' : 'text-[var(--ui-text-muted)] hover:text-white'"
+              @click="view = 'grid'"
+            >
+              <UIcon name="i-lucide-layout-grid" class="w-4 h-4" />
+            </button>
+          </div>
+
+          <span
+            v-if="!pending"
+            class="text-xs text-[var(--ui-text-muted)] tabular-nums"
+          >
+            {{ filtered.length }} produto{{ filtered.length !== 1 ? "s" : "" }}
+          </span>
+        </div>
       </div>
 
       <!-- Loading skeletons -->
-      <div
-        v-if="pending"
-        class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5"
-      >
-        <div
-          v-for="n in 8"
-          :key="n"
-          class="rounded-2xl border border-white/[0.06] bg-[var(--ui-bg-elevated)]/40 overflow-hidden animate-pulse"
-        >
-          <div class="aspect-[4/3] bg-white/[0.04]" />
-          <div class="p-4 space-y-3">
-            <div class="h-4 rounded bg-white/[0.06]" />
-            <div class="h-4 w-2/3 rounded bg-white/[0.05]" />
-            <div class="h-8 rounded bg-white/[0.04]" />
+      <div v-if="pending" :class="containerClass">
+        <!-- List skeleton -->
+        <template v-if="view === 'list'">
+          <div
+            v-for="n in 8"
+            :key="n"
+            class="flex items-center gap-3 rounded-xl border border-white/[0.06] bg-[var(--ui-bg-elevated)]/40 p-2.5 animate-pulse"
+          >
+            <div class="h-16 w-16 shrink-0 rounded-lg bg-white/[0.04]" />
+            <div class="flex-1 space-y-2">
+              <div class="h-3 w-16 rounded bg-white/[0.05]" />
+              <div class="h-4 w-2/3 rounded bg-white/[0.06]" />
+              <div class="h-4 w-20 rounded bg-white/[0.04]" />
+            </div>
+            <div class="h-8 w-24 rounded-lg bg-white/[0.04]" />
           </div>
-        </div>
+        </template>
+        <!-- Grid skeleton -->
+        <template v-else>
+          <div
+            v-for="n in 8"
+            :key="n"
+            class="rounded-2xl border border-white/[0.06] bg-[var(--ui-bg-elevated)]/40 overflow-hidden animate-pulse"
+          >
+            <div class="aspect-[4/3] bg-white/[0.04]" />
+            <div class="p-4 space-y-3">
+              <div class="h-4 rounded bg-white/[0.06]" />
+              <div class="h-4 w-2/3 rounded bg-white/[0.05]" />
+              <div class="h-8 rounded bg-white/[0.04]" />
+            </div>
+          </div>
+        </template>
       </div>
 
       <!-- Empty -->
@@ -222,12 +270,13 @@ useSeoMeta({
         </UButton>
       </div>
 
-      <!-- Grid -->
-      <div v-else class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+      <!-- Products -->
+      <div v-else :class="containerClass">
         <ProductCard
           v-for="p in filtered"
           :key="p.id"
           :product="p"
+          :layout="view"
           :ordering="ordering && selected?.id === p.id"
           @order="openOrder"
         />
