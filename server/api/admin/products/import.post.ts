@@ -1,18 +1,100 @@
 import { requireAdmin } from "../../../utils/auth";
 
 /**
- * Admin CSV product import. The proven parsing/insert pipeline still lives in the
- * (untouched, live) n8n workflow — we just bridge to it with the new session auth:
- *   1. mint an n8n admin token server-side (the owner's phone must be in n8n's
- *      config.admin_number, which it already is),
- *   2. forward the uploaded CSV to n8n's JWT-protected /nifatech/products webhook.
+ * Admin CSV product import — fully in-app, no n8n.
  *
- * This keeps n8n as the importer (no risky re-implementation of the CSV parser)
- * while removing the browser's dependency on the old WhatsApp/admin token flow.
+ * Faithfully replicates the original n8n pipeline (Extract → Format → Prepare →
+ * Insert) so the client's existing CSV format keeps working:
+ *   - `;`-delimited CSV,
+ *   - header normalisation (strip accents, spaces→_, lowercase, preço→preco…),
+ *   - PT-BR number parsing ("1.234,56" → 1234.56),
+ *   - one shared `created_at` per upload (= one catalogue "batch"; the storefront
+ *     shows the most recent batch), dropping rows with no `categoria`.
+ *
+ * Protected by our own session auth (requireAdmin) — no JWT/admin_number dance.
  */
+
+/** Minimal RFC-4180-ish CSV parser with a configurable delimiter. */
+function parseCsv(text: string, delimiter = ";"): Record<string, string>[] {
+  const input = text.replace(/^﻿/, ""); // strip BOM
+  const rows: string[][] = [];
+  let field = "";
+  let row: string[] = [];
+  let inQuotes = false;
+
+  for (let i = 0; i < input.length; i++) {
+    const c = input[i];
+    if (inQuotes) {
+      if (c === '"') {
+        if (input[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += c;
+      }
+    } else if (c === '"') {
+      inQuotes = true;
+    } else if (c === delimiter) {
+      row.push(field);
+      field = "";
+    } else if (c === "\n") {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else if (c !== "\r") {
+      field += c;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  if (rows.length === 0) return [];
+
+  const headers = rows[0].map((h) => h.trim());
+  return rows
+    .slice(1)
+    .filter((r) => r.some((v) => v.trim() !== "")) // skip blank lines
+    .map((r) => {
+      const obj: Record<string, string> = {};
+      headers.forEach((h, idx) => {
+        obj[h] = r[idx] ?? "";
+      });
+      return obj;
+    });
+}
+
+/** Header normalisation — mirrors the n8n "Format Data" node exactly. */
+function normalizeKey(key: string): string {
+  let k = String(key);
+  k = k.replace(/\?/g, "c");
+  k = k.normalize("NFD").replace(/[̀-ͯ]/g, "");
+  k = k.replace(/\s+/g, "_").replace(/[^a-zA-Z0-9_]/g, "").toLowerCase();
+  k = k
+    .replace(/^preo_/, "preco_")
+    .replace(/_preo_/, "_preco_")
+    .replace(/preo$/, "preco")
+    .replace(/^pea_/, "peca_")
+    .replace(/_pea_/, "_peca_")
+    .replace(/pea$/, "peca");
+  return k;
+}
+
+/** PT-BR number: "1.234,56" → 1234.56. Empty/invalid → null. */
+function parsePtNumber(v: string | undefined): number | null {
+  if (v == null) return null;
+  const s = String(v).trim();
+  if (!s) return null;
+  const n = Number(s.replace(/\./g, "").replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+}
+
 export default defineEventHandler(async (event) => {
-  const admin = await requireAdmin(event);
-  const base = useRuntimeConfig().n8nBaseUrl as string;
+  await requireAdmin(event);
 
   const parts = await readMultipartFormData(event);
   const filePart = parts?.find((p) => p.name === "file" && p.filename);
@@ -20,38 +102,50 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 400, statusMessage: "Ficheiro CSV em falta." });
   }
 
-  // 1. Obtain an n8n admin token (this webhook is allowlist-only, sends no WhatsApp).
-  let token: string;
-  try {
-    const res = await $fetch<{ token: string }>(`${base}/nifatech/verify-phone/admin`, {
-      method: "POST",
-      body: { phoneNumber: admin.phone },
-    });
-    token = res.token;
-  } catch {
+  const text = new TextDecoder("utf-8").decode(filePart.data);
+  const parsed = parseCsv(text, ";");
+  if (parsed.length === 0) {
+    throw createError({ statusCode: 400, statusMessage: "CSV vazio ou ilegível." });
+  }
+
+  const createdAt = new Date().toISOString(); // one batch, UTC (timestamptz)
+
+  const rows = parsed
+    .map((item) => {
+      const j: Record<string, string> = {};
+      for (const [k, val] of Object.entries(item)) j[normalizeKey(k)] = val;
+      return {
+        category: j.categoria != null ? j.categoria.toUpperCase() : "Other",
+        product_name: j.produto ?? "NO-NAME",
+        bought_for: parsePtNumber(j.preco_unitario_compra) ?? 0,
+        price_lojista: parsePtNumber(j.preco_lojista) ?? 0,
+        price_clients: parsePtNumber(j.preco_clientes) ?? 0,
+        price_nt: parsePtNumber(j.parceiro_nt) ?? 0,
+        created_at: createdAt,
+      };
+    })
+    .filter((r) => r.category !== "Other");
+
+  if (rows.length === 0) {
     throw createError({
-      statusCode: 403,
+      statusCode: 400,
       statusMessage:
-        "Este número não está autorizado para importação no n8n (config.admin_number).",
+        "Nenhuma linha válida encontrada. Verifique se o CSV usa ';' e tem a coluna 'categoria'.",
     });
   }
 
-  // 2. Forward the CSV to the existing n8n import webhook.
-  const form = new FormData();
-  form.append(
-    "file",
-    new Blob([filePart.data], { type: filePart.type || "text/csv" }),
-    filePart.filename,
-  );
-
-  try {
-    const result = await $fetch(`${base}/nifatech/products`, {
-      method: "POST",
-      body: form,
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    return { ok: true, result };
-  } catch {
-    throw createError({ statusCode: 502, statusMessage: "Falha ao importar no n8n." });
+  // Insert in chunks so large files don't hit a single-request payload limit.
+  const supabase = useSupabase();
+  const CHUNK = 500;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const { error } = await supabase.from("products").insert(rows.slice(i, i + CHUNK));
+    if (error) {
+      throw createError({
+        statusCode: 500,
+        statusMessage: `Falha ao inserir produtos (linha ~${i}): ${error.message}`,
+      });
+    }
   }
+
+  return { ok: true, inserted: rows.length, batch: createdAt };
 });

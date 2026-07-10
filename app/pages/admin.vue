@@ -128,7 +128,7 @@ useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
       <h1 class="text-2xl font-semibold mb-5">Administração</h1>
 
       <!-- Tabs -->
-      <div class="flex gap-1 p-1 mb-6 rounded-xl bg-white/[0.04] border border-white/[0.06] w-fit">
+      <div class="flex gap-1 p-1 mb-6 rounded-xl bg-white/[0.04] border border-white/[0.06] w-full sm:w-fit overflow-x-auto">
         <button
           v-for="t in ([
             { k: 'orders', label: 'Encomendas', icon: 'i-lucide-receipt-text' },
@@ -136,7 +136,7 @@ useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
             { k: 'import', label: 'Importar', icon: 'i-lucide-upload-cloud' },
           ] as const)"
           :key="t.k"
-          class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer"
+          class="flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer shrink-0 whitespace-nowrap"
           :class="tab === t.k ? 'bg-[#13f2f2]/12 text-[#13f2f2]' : 'text-[var(--ui-text-muted)] hover:text-white'"
           @click="tab = t.k"
         >
@@ -328,8 +328,8 @@ useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
       <!-- IMPORT -->
       <section v-else class="max-w-xl">
         <p class="text-sm text-[var(--ui-text-muted)] mb-5">
-          Carregue um ficheiro CSV para atualizar o catálogo. O processamento continua
-          a correr no n8n existente.
+          Carregue um ficheiro CSV (separado por <b>;</b>) para atualizar o catálogo.
+          Cada upload substitui a lista visível pela nova.
         </p>
         <div class="space-y-4">
           <UFileUpload

@@ -16,6 +16,11 @@ const links = computed(() => {
 const displayName = computed(
   () => user.value?.name || formatPhone(String(user.value?.phone ?? "")),
 );
+
+// Same links as the desktop nav, shaped for UDropdownMenu (mobile).
+const mobileItems = computed(() => [
+  links.value.map((l) => ({ label: l.label, icon: l.icon, to: l.to })),
+]);
 </script>
 
 <template>
@@ -79,14 +84,19 @@ const displayName = computed(
             </span>
           </div>
 
-          <!-- Mobile nav dropdown -->
-          <UButton
-            class="sm:hidden cursor-pointer"
-            color="neutral"
-            variant="ghost"
-            icon="i-lucide-receipt-text"
-            to="/orders"
-          />
+          <!-- Mobile nav dropdown (includes Admin when applicable) -->
+          <UDropdownMenu
+            :items="mobileItems"
+            :content="{ align: 'end' }"
+            class="sm:hidden"
+          >
+            <UButton
+              class="cursor-pointer"
+              color="neutral"
+              variant="ghost"
+              icon="i-lucide-menu"
+            />
+          </UDropdownMenu>
 
           <UTooltip :delay-duration="0" text="Terminar sessão">
             <UButton
