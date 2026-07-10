@@ -2,11 +2,15 @@
 import { currencyFormatter } from "~/utils/formats";
 import type { Product } from "~/types/product";
 
-const props = defineProps<{
-  product: Product;
-  ordering?: boolean;
-  justOrdered?: boolean;
-}>();
+const props = withDefaults(
+  defineProps<{
+    product: Product;
+    ordering?: boolean;
+    justOrdered?: boolean;
+    layout?: "grid" | "list";
+  }>(),
+  { layout: "grid" },
+);
 
 const emit = defineEmits<{ (e: "order", product: Product): void }>();
 
@@ -46,6 +50,7 @@ const badgeClass: Record<string, string> = {
 
 <template>
   <div
+    v-if="layout === 'grid'"
     class="group relative flex flex-col rounded-2xl border border-white/[0.07] bg-[var(--ui-bg-elevated)]/40 overflow-hidden transition-all duration-300 hover:border-[#13f2f2]/25 hover:shadow-[0_0_32px_-12px_rgba(19,242,242,0.4)] hover:-translate-y-0.5"
     :class="justOrdered ? 'opacity-60' : ''"
   >
@@ -112,5 +117,64 @@ const badgeClass: Record<string, string> = {
         </UButton>
       </div>
     </div>
+  </div>
+
+  <!-- LIST ROW -->
+  <div
+    v-else
+    class="group relative flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[var(--ui-bg-elevated)]/40 p-2.5 pr-3 transition-all duration-200 hover:border-[#13f2f2]/25"
+    :class="justOrdered ? 'opacity-60' : ''"
+  >
+    <!-- Thumb -->
+    <div class="relative h-16 w-16 shrink-0 overflow-hidden rounded-lg">
+      <img
+        v-if="product.image_url"
+        :src="product.image_url"
+        :alt="product.product_name"
+        loading="lazy"
+        class="h-full w-full object-cover"
+      />
+      <div
+        v-else
+        class="h-full w-full flex items-center justify-center bg-gradient-to-br"
+        :class="[style.from, style.to]"
+      >
+        <UIcon :name="style.icon" class="w-6 h-6" :class="style.text" />
+      </div>
+    </div>
+
+    <!-- Info -->
+    <div class="min-w-0 flex-1">
+      <div class="flex items-center gap-1.5 mb-0.5">
+        <span
+          class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold border tracking-wide"
+          :class="badgeClass[product.category] ?? 'text-neutral-300 bg-neutral-400/10 border-neutral-400/20'"
+        >
+          {{ product.category }}
+        </span>
+      </div>
+      <h3 class="font-semibold text-sm leading-snug line-clamp-1">
+        {{ product.product_name }}
+      </h3>
+      <span class="text-base font-bold text-[#13f2f2] tabular-nums">
+        {{ currencyFormatter(price) }}
+        <span class="text-[10px] font-normal uppercase tracking-wide text-[var(--ui-text-muted)]">
+          {{ isReseller ? "revendedor" : "" }}
+        </span>
+      </span>
+    </div>
+
+    <!-- Action -->
+    <UButton
+      :loading="ordering"
+      :disabled="ordering || justOrdered"
+      color="secondary"
+      size="sm"
+      icon="i-lucide-bookmark"
+      class="shrink-0 cursor-pointer font-medium rounded-lg transition-all hover:shadow-[0_0_18px_-6px_rgba(19,242,242,0.6)]"
+      @click="emit('order', product)"
+    >
+      {{ justOrdered ? "Feito" : actionLabel }}
+    </UButton>
   </div>
 </template>
