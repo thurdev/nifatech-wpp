@@ -1,132 +1,322 @@
-<script setup>
-import { useVerification } from "~/composables/verification";
+<script setup lang="ts">
+import { currencyFormatter, formatPhone } from "~/utils/formats";
+import { ORDER_STATUS_META, type Order, type OrderStatus } from "~/types/order";
+
+definePageMeta({ middleware: "admin" });
 
 const toast = useToast();
-const { nifaAdmin } = useVerification();
+const tab = ref<"orders" | "resellers" | "import">("orders");
 
-const isLoading = ref(false);
-const selectedFile = ref(null);
+// --- orders ---
+const { data: orders, pending: ordersPending, refresh: refreshOrders } =
+  await useFetch<Order[]>("/api/admin/orders", { default: () => [] });
 
-const updateProducts = async () => {
-  if (!selectedFile.value) return;
+const statusFilter = ref<OrderStatus | "all">("all");
+const visibleOrders = computed(() =>
+  statusFilter.value === "all"
+    ? orders.value
+    : orders.value.filter((o) => o.status === statusFilter.value),
+);
 
-  isLoading.value = true;
+const statusItems = (
+  Object.keys(ORDER_STATUS_META) as OrderStatus[]
+).map((s) => ({ label: ORDER_STATUS_META[s].label, value: s }));
 
-  const formData = new FormData();
-  formData.append("file", selectedFile.value);
-
+const updatingId = ref<string | null>(null);
+const changeStatus = async (order: Order, status: string) => {
+  if (status === order.status) return;
+  updatingId.value = order.id;
   try {
-    const response = await $fetch(
-      "https://n8n.thur.dev/webhook/nifatech/products",
-      {
-        method: "POST",
-        body: formData,
-        headers: {
-          Authorization: `Bearer ${nifaAdmin.value}`,
-        },
-      },
-    );
-
-    if (response.ok) {
-      toast.add({
-        title: "Produtos atualizados com sucesso",
-        icon: "i-lucide-check-circle",
-        color: "success",
-        duration: 5000,
-      });
-    }
+    await $fetch(`/api/admin/orders/${order.id}`, { method: "PATCH", body: { status } });
+    await refreshOrders();
+    toast.add({ title: "Estado atualizado", color: "success", icon: "i-lucide-check" });
   } catch {
-    toast.add({
-      title:
-        "Erro ao atualizar produtos, tente novamente ou contacte o suporte.",
-      icon: "i-lucide-x-circle",
-      color: "danger",
-      duration: 5000,
-    });
+    toast.add({ title: "Erro ao atualizar", color: "error", icon: "i-lucide-x" });
   } finally {
-    isLoading.value = false;
-    selectedFile.value = null;
+    updatingId.value = null;
   }
 };
 
-useSeoMeta({
-  title: "Admin - NifaTech",
-  description: "Administração NifaTech, gerencie a loja.",
-  themeColor: "#13f2f2",
-});
+const fmtDate = (iso: string) =>
+  new Date(iso).toLocaleString("pt-BR", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+// --- resellers ---
+interface AdminUser {
+  id: string;
+  phone: string;
+  name: string | null;
+  is_admin: boolean;
+  account_type: "regular" | "reseller";
+  reseller_approved: boolean;
+  created_at: string;
+}
+const { data: users, pending: usersPending, refresh: refreshUsers } =
+  await useFetch<AdminUser[]>("/api/admin/users", { default: () => [] });
+
+const resellers = computed(() =>
+  users.value.filter((u) => u.account_type === "reseller"),
+);
+const pendingCount = computed(
+  () => resellers.value.filter((u) => !u.reseller_approved).length,
+);
+
+const setApproval = async (u: AdminUser, approved: boolean) => {
+  try {
+    await $fetch(`/api/admin/users/${u.id}`, {
+      method: "PATCH",
+      body: { resellerApproved: approved },
+    });
+    await refreshUsers();
+    toast.add({
+      title: approved ? "Revendedor aprovado" : "Aprovação removida",
+      color: "success",
+      icon: "i-lucide-check",
+    });
+  } catch {
+    toast.add({ title: "Erro", color: "error", icon: "i-lucide-x" });
+  }
+};
+
+// --- import ---
+const selectedFile = ref<File | null>(null);
+const importing = ref(false);
+const importCsv = async () => {
+  if (!selectedFile.value) return;
+  importing.value = true;
+  const form = new FormData();
+  form.append("file", selectedFile.value);
+  try {
+    await $fetch("/api/admin/products/import", { method: "POST", body: form });
+    toast.add({ title: "Produtos importados", color: "success", icon: "i-lucide-check-circle" });
+    selectedFile.value = null;
+  } catch (e: unknown) {
+    toast.add({
+      title:
+        (e as { data?: { statusMessage?: string } })?.data?.statusMessage ||
+        "Erro ao importar",
+      color: "error",
+      icon: "i-lucide-x-circle",
+    });
+  } finally {
+    importing.value = false;
+  }
+};
+
+useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
 </script>
 
 <template>
   <div class="min-h-screen">
-    <PhoneModal v-if="!nifaAdmin" is-admin />
+    <AppHeader />
 
-    <template v-else>
-      <AppHeader />
+    <main class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+      <h1 class="text-2xl font-semibold mb-5">Administração</h1>
 
-      <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        <div class="max-w-xl">
-          <h1
-            v-motion
-            class="text-2xl font-semibold mb-1"
-            :initial="{ opacity: 0, y: 16 }"
-            :enter="{ opacity: 1, y: 0, transition: { duration: 400 } }"
+      <!-- Tabs -->
+      <div class="flex gap-1 p-1 mb-6 rounded-xl bg-white/[0.04] border border-white/[0.06] w-fit">
+        <button
+          v-for="t in ([
+            { k: 'orders', label: 'Encomendas', icon: 'i-lucide-receipt-text' },
+            { k: 'resellers', label: 'Revendedores', icon: 'i-lucide-users' },
+            { k: 'import', label: 'Importar', icon: 'i-lucide-upload-cloud' },
+          ] as const)"
+          :key="t.k"
+          class="flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-medium transition-all cursor-pointer"
+          :class="tab === t.k ? 'bg-[#13f2f2]/12 text-[#13f2f2]' : 'text-[var(--ui-text-muted)] hover:text-white'"
+          @click="tab = t.k"
+        >
+          <UIcon :name="t.icon" class="w-4 h-4" />
+          {{ t.label }}
+          <span
+            v-if="t.k === 'resellers' && pendingCount"
+            class="ml-1 px-1.5 rounded-full bg-amber-500/20 text-amber-300 text-[10px] font-bold"
           >
-            Atualizar Produtos
-          </h1>
-          <p
-            v-motion
-            class="text-sm text-[var(--ui-text-muted)] mb-8"
-            :initial="{ opacity: 0, y: 16 }"
-            :enter="{ opacity: 1, y: 0, transition: { duration: 400, delay: 80 } }"
-          >
-            Carregue um ficheiro CSV para atualizar o catálogo de produtos.
-          </p>
+            {{ pendingCount }}
+          </span>
+        </button>
+      </div>
 
+      <!-- ORDERS -->
+      <section v-if="tab === 'orders'">
+        <div class="flex items-center gap-3 mb-4">
+          <USelect
+            v-model="statusFilter"
+            :items="[{ label: 'Todos os estados', value: 'all' }, ...statusItems]"
+            value-key="value"
+            color="secondary"
+            size="sm"
+            class="min-w-[12rem]"
+          />
+          <span class="text-xs text-[var(--ui-text-muted)] tabular-nums">
+            {{ visibleOrders.length }} encomenda{{ visibleOrders.length !== 1 ? "s" : "" }}
+          </span>
+        </div>
+
+        <div v-if="ordersPending" class="space-y-3">
+          <div v-for="n in 4" :key="n" class="h-24 rounded-xl bg-white/[0.04] animate-pulse" />
+        </div>
+
+        <div
+          v-else-if="visibleOrders.length === 0"
+          class="py-16 text-center text-sm text-[var(--ui-text-muted)]"
+        >
+          Sem encomendas neste estado.
+        </div>
+
+        <div v-else class="space-y-3">
           <div
-            v-motion
-            :initial="{ opacity: 0, y: 16 }"
-            :enter="{ opacity: 1, y: 0, transition: { duration: 400, delay: 180 } }"
-            class="space-y-4"
+            v-for="order in visibleOrders"
+            :key="order.id"
+            class="rounded-xl border border-white/[0.07] bg-[var(--ui-bg-elevated)]/40 p-4"
           >
-            <UFileUpload
-              v-model="selectedFile"
-              icon="i-lucide-upload-cloud"
-              label="Arraste o ficheiro aqui ou clique para seleccionar"
-              class="w-full min-h-44 cursor-pointer"
-              description="Apenas ficheiros .CSV"
-              accept=".csv"
-              layout="list"
-              highlight
-              color="secondary"
-            >
-              <template #files-bottom="{ removeFile, files }">
-                <UButton
-                  v-if="files.length > 0"
-                  label="Remover ficheiro"
-                  color="neutral"
-                  variant="ghost"
-                  size="sm"
-                  icon="i-lucide-trash-2"
-                  class="cursor-pointer"
-                  @click="removeFile()"
-                />
-              </template>
-            </UFileUpload>
+            <div class="flex flex-wrap items-start justify-between gap-3">
+              <!-- Customer + items -->
+              <div class="min-w-0">
+                <div class="flex items-center gap-2 flex-wrap">
+                  <span class="font-semibold text-sm">
+                    {{ order.user?.name || "Cliente" }}
+                  </span>
+                  <UBadge
+                    :color="order.customer_type === 'reseller' ? 'secondary' : 'neutral'"
+                    variant="soft"
+                    size="xs"
+                  >
+                    {{ order.customer_type === "reseller" ? "Revendedor" : "Cliente" }}
+                  </UBadge>
+                </div>
+                <a
+                  :href="`https://wa.me/55${order.user?.phone}`"
+                  target="_blank"
+                  class="inline-flex items-center gap-1 text-xs text-[#13f2f2] hover:underline mt-0.5"
+                >
+                  <UIcon name="i-lucide-phone" class="w-3 h-3" />
+                  {{ formatPhone(String(order.user?.phone ?? "")) }}
+                </a>
+                <div class="mt-2 text-xs text-[var(--ui-text-muted)] space-y-0.5">
+                  <p v-for="item in order.items" :key="item.id">
+                    {{ item.quantity }}× {{ item.product_name }}
+                    <span class="opacity-60">— {{ currencyFormatter(item.unit_price) }}</span>
+                  </p>
+                </div>
+              </div>
 
-            <UButton
-              color="secondary"
-              class="cursor-pointer w-full sm:w-auto"
-              icon="i-lucide-upload-cloud"
-              size="lg"
-              :loading="isLoading"
-              :disabled="isLoading || !selectedFile"
-              @click="updateProducts"
-            >
-              {{ isLoading ? "A carregar..." : "Atualizar Produtos" }}
-            </UButton>
+              <!-- Meta + status control -->
+              <div class="flex flex-col items-end gap-2">
+                <span class="text-[11px] text-[var(--ui-text-muted)]">
+                  {{ fmtDate(order.created_at) }}
+                </span>
+                <span class="text-sm font-bold text-[#13f2f2]">
+                  {{ currencyFormatter(order.total) }}
+                </span>
+                <USelect
+                  :model-value="order.status"
+                  :items="statusItems"
+                  value-key="value"
+                  color="secondary"
+                  size="sm"
+                  :loading="updatingId === order.id"
+                  class="min-w-[10rem]"
+                  @update:model-value="(s) => changeStatus(order, s)"
+                />
+              </div>
+            </div>
           </div>
         </div>
-      </main>
-    </template>
+      </section>
+
+      <!-- RESELLERS -->
+      <section v-else-if="tab === 'resellers'">
+        <div v-if="usersPending" class="space-y-3">
+          <div v-for="n in 3" :key="n" class="h-16 rounded-xl bg-white/[0.04] animate-pulse" />
+        </div>
+        <div
+          v-else-if="resellers.length === 0"
+          class="py-16 text-center text-sm text-[var(--ui-text-muted)]"
+        >
+          Ainda não há contas de revendedor.
+        </div>
+        <div v-else class="space-y-3">
+          <div
+            v-for="u in resellers"
+            :key="u.id"
+            class="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[var(--ui-bg-elevated)]/40 p-4"
+          >
+            <div>
+              <p class="font-semibold text-sm">{{ u.name || "Sem nome" }}</p>
+              <p class="text-xs text-[var(--ui-text-muted)]">
+                {{ formatPhone(u.phone) }}
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <UBadge
+                :color="u.reseller_approved ? 'success' : 'warning'"
+                variant="soft"
+                size="sm"
+              >
+                {{ u.reseller_approved ? "Aprovado" : "Pendente" }}
+              </UBadge>
+              <UButton
+                v-if="!u.reseller_approved"
+                color="secondary"
+                size="sm"
+                icon="i-lucide-check"
+                class="cursor-pointer"
+                @click="setApproval(u, true)"
+              >
+                Aprovar
+              </UButton>
+              <UButton
+                v-else
+                color="neutral"
+                variant="ghost"
+                size="sm"
+                icon="i-lucide-x"
+                class="cursor-pointer"
+                @click="setApproval(u, false)"
+              >
+                Revogar
+              </UButton>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- IMPORT -->
+      <section v-else class="max-w-xl">
+        <p class="text-sm text-[var(--ui-text-muted)] mb-5">
+          Carregue um ficheiro CSV para atualizar o catálogo. O processamento continua
+          a correr no n8n existente.
+        </p>
+        <div class="space-y-4">
+          <UFileUpload
+            v-model="selectedFile"
+            icon="i-lucide-upload-cloud"
+            label="Arraste o ficheiro aqui ou clique para seleccionar"
+            description="Apenas ficheiros .CSV"
+            accept=".csv"
+            layout="list"
+            highlight
+            color="secondary"
+            class="w-full min-h-44 cursor-pointer"
+          />
+          <UButton
+            color="secondary"
+            size="lg"
+            icon="i-lucide-upload-cloud"
+            class="cursor-pointer"
+            :loading="importing"
+            :disabled="importing || !selectedFile"
+            @click="importCsv"
+          >
+            {{ importing ? "A importar..." : "Importar produtos" }}
+          </UButton>
+        </div>
+      </section>
+    </main>
   </div>
 </template>

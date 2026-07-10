@@ -13,12 +13,18 @@
     "@nuxt/eslint": "1.12.1",
     "@nuxt/hints": "1.0.0-alpha.5",
     "@nuxt/ui": "^4.3.0",
+    "@supabase/supabase-js": "^2.45.0",
     "@vueuse/motion": "^3.0.3",
+    "bcryptjs": "^2.4.3",
     "eslint": "^9.0.0",
+    "jose": "^5.9.0",
     "nuxt": "^4.2.2",
     "tailwindcss": "^4.1.18",
     "typescript": "^5.6.3",
     "vue": "^3.5.26",
     "vue-router": "^4.6.4"
+  },
+  "devDependencies": {
+    "@types/bcryptjs": "^2.4.6"
   }
 }

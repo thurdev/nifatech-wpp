@@ -4,6 +4,15 @@ export default defineNuxtConfig({
   devtools: { enabled: true },
   modules: ["@nuxt/eslint", "@nuxt/ui", "@nuxt/hints", "@vueuse/motion/nuxt"],
   css: ["~/assets/css/main.css"],
+  // Server-only secrets (never exposed to the client). Populated from env vars
+  // of the same UPPER_SNAKE name via NUXT_ auto-mapping; see .env.example.
+  runtimeConfig: {
+    supabaseUrl: process.env.SUPABASE_URL || "",
+    supabaseServiceKey: process.env.SUPABASE_SERVICE_ROLE_KEY || "",
+    authSecret: process.env.AUTH_SECRET || "",
+    // n8n CSV import stays as-is; the admin upload proxies to it server-side.
+    n8nBaseUrl: process.env.N8N_BASE_URL || "https://n8n.thur.dev/webhook",
+  },
   colorMode: {
     preference: "dark",
   },

@@ -1,4 +1,8 @@
-# Nuxt Minimal Starter
+# NifaTech Store
+
+Nuxt 4 + Supabase storefront with password auth and in-app orders (migrated off
+WhatsApp/WAHA). See [`docs/MIGRATION_SETUP.md`](docs/MIGRATION_SETUP.md) for setup,
+env vars, and the testing checklist, and [`HANDOFF.md`](HANDOFF.md) for current state.
 
 Look at the [Nuxt documentation](https://nuxt.com/docs/getting-started/introduction) to learn more.
 
