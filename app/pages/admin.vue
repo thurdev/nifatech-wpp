@@ -8,8 +8,18 @@ const toast = useToast();
 const tab = ref<"orders" | "resellers" | "import">("orders");
 
 // --- orders ---
+// Today's date (YYYY-MM-DD) in São Paulo, regardless of the server/viewer TZ.
+const spToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+
+// Blank string = every day; defaults to today so o cliente vê o movimento do dia.
+const dateFilter = ref<string>(spToday());
+
 const { data: orders, pending: ordersPending, refresh: refreshOrders } =
-  await useFetch<Order[]>("/api/admin/orders", { default: () => [] });
+  await useFetch<Order[]>("/api/admin/orders", {
+    query: { date: dateFilter },
+    default: () => [],
+  });
 
 const statusFilter = ref<OrderStatus | "all">("all");
 const visibleOrders = computed(() =>
@@ -143,7 +153,36 @@ useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
 
       <!-- ORDERS -->
       <section v-if="tab === 'orders'">
-        <div class="flex items-center gap-3 mb-4">
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <!-- Day filter (defaults to today, São Paulo) -->
+          <div class="flex items-center gap-1.5">
+            <UIcon name="i-lucide-calendar" class="w-4 h-4 text-[var(--ui-text-muted)]" />
+            <input
+              v-model="dateFilter"
+              type="date"
+              class="h-8 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2.5 text-sm text-white outline-none focus:border-[#13f2f2]/50 [color-scheme:dark]"
+            />
+            <UButton
+              size="xs"
+              color="secondary"
+              variant="soft"
+              class="cursor-pointer"
+              @click="dateFilter = spToday()"
+            >
+              Hoje
+            </UButton>
+            <UButton
+              size="xs"
+              color="neutral"
+              variant="ghost"
+              class="cursor-pointer"
+              :class="dateFilter ? '' : 'opacity-40 pointer-events-none'"
+              @click="dateFilter = ''"
+            >
+              Todos
+            </UButton>
+          </div>
+
           <USelect
             v-model="statusFilter"
             :items="[{ label: 'Todos os estados', value: 'all' }, ...statusItems]"
@@ -165,7 +204,7 @@ useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
           v-else-if="visibleOrders.length === 0"
           class="py-16 text-center text-sm text-[var(--ui-text-muted)]"
         >
-          Sem encomendas neste estado.
+          {{ dateFilter ? "Sem encomendas neste dia." : "Sem encomendas neste estado." }}
         </div>
 
         <div v-else class="space-y-3">
