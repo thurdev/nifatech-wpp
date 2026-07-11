@@ -5,7 +5,7 @@ import { ORDER_STATUS_META, type Order, type OrderStatus } from "~/types/order";
 definePageMeta({ middleware: "admin" });
 
 const toast = useToast();
-const tab = ref<"orders" | "resellers" | "import">("orders");
+const tab = ref<"orders" | "clients" | "resellers" | "import">("orders");
 
 // --- orders ---
 // Today's date (YYYY-MM-DD) in São Paulo, regardless of the server/viewer TZ.
@@ -92,6 +92,43 @@ const setApproval = async (u: AdminUser, approved: boolean) => {
   }
 };
 
+// --- clients (all customers, manual type control) ---
+const clientSearch = ref("");
+const visibleClients = computed(() => {
+  const q = clientSearch.value.trim().toLowerCase();
+  const list = users.value.filter((u) => !u.is_admin);
+  if (!q) return list;
+  return list.filter(
+    (u) =>
+      (u.name ?? "").toLowerCase().includes(q) ||
+      formatPhone(u.phone).toLowerCase().includes(q) ||
+      u.phone.includes(q),
+  );
+});
+
+// Setting reseller auto-approves; setting regular revokes approval — in one PATCH.
+const updatingTypeId = ref<string | null>(null);
+const setType = async (u: AdminUser, type: "regular" | "reseller") => {
+  if (u.account_type === type) return;
+  updatingTypeId.value = u.id;
+  try {
+    await $fetch(`/api/admin/users/${u.id}`, {
+      method: "PATCH",
+      body: { accountType: type, resellerApproved: type === "reseller" },
+    });
+    await refreshUsers();
+    toast.add({
+      title: type === "reseller" ? "Agora é Revendedor" : "Agora é Cliente",
+      color: "success",
+      icon: "i-lucide-check",
+    });
+  } catch {
+    toast.add({ title: "Erro ao alterar tipo", color: "error", icon: "i-lucide-x" });
+  } finally {
+    updatingTypeId.value = null;
+  }
+};
+
 // --- import ---
 const selectedFile = ref<File | null>(null);
 const importing = ref(false);
@@ -132,6 +169,7 @@ useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
         <button
           v-for="t in ([
             { k: 'orders', label: 'Encomendas', icon: 'i-lucide-receipt-text' },
+            { k: 'clients', label: 'Clientes', icon: 'i-lucide-users-round' },
             { k: 'resellers', label: 'Revendedores', icon: 'i-lucide-users' },
             { k: 'import', label: 'Importar', icon: 'i-lucide-upload-cloud' },
           ] as const)"
@@ -263,6 +301,89 @@ useSeoMeta({ title: "Admin - NifaTech", themeColor: "#13f2f2" });
                   @update:model-value="(s) => changeStatus(order, s)"
                 />
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLIENTS -->
+      <section v-else-if="tab === 'clients'">
+        <div class="flex flex-wrap items-center gap-3 mb-4">
+          <UInput
+            v-model="clientSearch"
+            icon="i-lucide-search"
+            placeholder="Procurar por nome ou telefone…"
+            color="secondary"
+            size="sm"
+            class="w-full sm:w-72"
+          />
+          <span class="text-xs text-[var(--ui-text-muted)] tabular-nums">
+            {{ visibleClients.length }} cliente{{ visibleClients.length !== 1 ? "s" : "" }}
+          </span>
+        </div>
+
+        <div v-if="usersPending" class="space-y-3">
+          <div v-for="n in 4" :key="n" class="h-16 rounded-xl bg-white/[0.04] animate-pulse" />
+        </div>
+        <div
+          v-else-if="visibleClients.length === 0"
+          class="py-16 text-center text-sm text-[var(--ui-text-muted)]"
+        >
+          {{ clientSearch ? "Nenhum cliente encontrado." : "Ainda não há clientes." }}
+        </div>
+        <div v-else class="space-y-3">
+          <div
+            v-for="u in visibleClients"
+            :key="u.id"
+            class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[var(--ui-bg-elevated)]/40 p-4"
+          >
+            <div class="min-w-0">
+              <div class="flex items-center gap-2">
+                <p class="font-semibold text-sm truncate">{{ u.name || "Sem nome" }}</p>
+                <UBadge
+                  v-if="u.account_type === 'reseller' && !u.reseller_approved"
+                  color="warning"
+                  variant="soft"
+                  size="xs"
+                >
+                  Pendente
+                </UBadge>
+              </div>
+              <p class="text-xs text-[var(--ui-text-muted)]">{{ formatPhone(u.phone) }}</p>
+            </div>
+
+            <!-- Segmented type toggle -->
+            <div
+              class="relative flex items-center gap-0.5 p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.06] shrink-0"
+              :class="updatingTypeId === u.id ? 'opacity-60 pointer-events-none' : ''"
+            >
+              <button
+                class="px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer"
+                :class="
+                  u.account_type === 'regular'
+                    ? 'bg-white/[0.1] text-white shadow-sm'
+                    : 'text-[var(--ui-text-muted)] hover:text-white'
+                "
+                @click="setType(u, 'regular')"
+              >
+                Cliente
+              </button>
+              <button
+                class="px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer"
+                :class="
+                  u.account_type === 'reseller'
+                    ? 'bg-[#13f2f2]/15 text-[#13f2f2] shadow-sm'
+                    : 'text-[var(--ui-text-muted)] hover:text-white'
+                "
+                @click="setType(u, 'reseller')"
+              >
+                Revendedor
+              </button>
+              <UIcon
+                v-if="updatingTypeId === u.id"
+                name="i-lucide-loader-circle"
+                class="w-4 h-4 ml-1 animate-spin text-[var(--ui-text-muted)]"
+              />
             </div>
           </div>
         </div>
