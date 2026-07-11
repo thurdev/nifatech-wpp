@@ -1,21 +1,19 @@
 import { requireAdmin } from "../../../utils/auth";
 
-const STATUSES = [
-  "pending",
-  "confirmed",
-  "preparing",
-  "out_for_delivery",
-  "completed",
-  "cancelled",
-] as const;
+const STATUSES = ["pending", "preparing", "completed", "cancelled"] as const;
 type Status = (typeof STATUSES)[number];
 
+// Inventory is driven purely by the target status:
+//  - 'preparing' / 'completed' → products RESERVED (status=false).
+//  - 'pending'   / 'cancelled' → products RELEASED  (status=true).
+const RESERVES_STOCK = new Set<Status>(["preparing", "completed"]);
+const RELEASES_STOCK = new Set<Status>(["pending", "cancelled"]);
+
 /**
- * Admin updates an order's status, keeping inventory consistent:
- *  - regular order 'pending' → 'confirmed': reserve its products now
- *    (deferred stock deduction — the owner confirms they sourced them).
- *  - any order → 'cancelled': release its products back to available.
- *  (reseller orders reserved their stock at creation, so no action on confirm.)
+ * Admin updates an order's status. Inventory follows the status:
+ * moving an order into 'preparing'/'completed' reserves its products;
+ * moving it back to 'pending' or to 'cancelled' releases them again.
+ * (Reseller orders also reserve their stock at creation — see orders POST.)
  */
 export default defineEventHandler(async (event) => {
   await requireAdmin(event);
@@ -45,18 +43,13 @@ export default defineEventHandler(async (event) => {
     .map((i) => i.product_id)
     .filter((pid): pid is number => pid != null);
 
-  // --- inventory side-effects ---
-  if (newStatus === "cancelled" && oldStatus !== "cancelled" && productIds.length) {
-    // Release whatever this order was holding.
-    await supabase.from("products").update({ status: true }).in("id", productIds);
-  } else if (
-    order.customer_type === "regular" &&
-    oldStatus === "pending" &&
-    newStatus === "confirmed" &&
-    productIds.length
-  ) {
-    // Deferred reservation: now that the owner confirmed, take the stock.
-    await supabase.from("products").update({ status: false }).in("id", productIds);
+  // --- inventory side-effects (status-driven, idempotent) ---
+  if (newStatus !== oldStatus && productIds.length) {
+    if (RESERVES_STOCK.has(newStatus)) {
+      await supabase.from("products").update({ status: false }).in("id", productIds);
+    } else if (RELEASES_STOCK.has(newStatus)) {
+      await supabase.from("products").update({ status: true }).in("id", productIds);
+    }
   }
 
   const { data: updated, error: updErr } = await supabase
