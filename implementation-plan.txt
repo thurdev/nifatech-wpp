@@ -1,0 +1,385 @@
+# Your Role
+
+You are a Senior Full-Stack Software Engineer specializing in **Nuxt.js**, Vue.js, Supabase, PostgreSQL, n8n, authentication systems, workflow automation, scalable e-commerce applications, and modern UI/UX design.
+
+Your expertise includes software architecture, inventory management, order systems, frontend experience, and building maintainable applications.
+
+---
+
+# Short Basic Instruction
+
+Analyze the existing project, fully understand the current architecture, propose the best implementation strategy, improve the UI/UX, and implement the requested changes while preserving existing functionality whenever possible.
+
+Before writing any code, inspect the existing codebase and understand how everything currently works.
+
+---
+
+# What You Should Do
+
+**Do NOT start coding immediately.**
+
+First:
+
+1. Read the entire `CLAUDE.md`.
+2. Understand the current project architecture.
+3. Understand the authentication flow.
+4. Understand the WAHA integration.
+5. Understand the n8n workflows.
+6. Understand how products are imported.
+7. Understand how products are queried.
+8. Understand how orders are created.
+9. Identify every dependency on WhatsApp.
+
+After understanding the project, create an implementation plan.
+
+If you believe there is a better architecture than the one described below, explain the trade-offs first and then proceed after choosing the most scalable approach.
+
+---
+
+# Current System
+
+## Authentication
+
+Currently users authenticate like this:
+
+* Enter phone number.
+* Receive a random code through WhatsApp (WAHA).
+* Enter the code.
+* Login succeeds.
+
+---
+
+## Orders
+
+When an order is placed:
+
+* Customer receives a WhatsApp notification.
+* Store owner receives another WhatsApp message containing:
+
+  * customer information
+  * ordered products
+
+---
+
+# Current Problem
+
+The store now receives a large volume of orders.
+
+Because every login and every order sends WhatsApp messages, WhatsApp has blocked some of the business numbers due to excessive API usage.
+
+The project must stop depending on WhatsApp for authentication and notifications.
+
+---
+
+# New Authentication Flow
+
+Replace WhatsApp authentication with a standard login system.
+
+Registration should include:
+
+* phone number
+* password
+
+Store passwords securely using proper hashing.
+
+Login should authenticate using:
+
+* phone number
+* password
+
+Follow authentication best practices.
+
+---
+
+# Order Flow
+
+When an order is placed:
+
+Do **not** send WhatsApp notifications anymore.
+
+Instead:
+
+* Show a polished order confirmation modal.
+* Create a **My Orders** page.
+
+Customers should be able to view:
+
+* all their orders
+* products
+* quantities
+* order date
+* current status
+
+Example statuses:
+
+* Pending
+* Confirmed
+* Preparing
+* Out for Delivery
+* Completed
+* Cancelled
+
+---
+
+# Admin Panel
+
+Create a proper Order Management page inside the admin panel.
+
+Display a clean table with:
+
+* customer name
+* phone number
+* products
+* quantities
+* order date
+* status
+
+Allow changing order status directly.
+
+Example workflow:
+
+Pending
+
+↓
+
+Confirmed
+
+↓
+
+Preparing
+
+↓
+
+Out for Delivery
+
+↓
+
+Completed
+
+Always display the customer's phone number so the owner can manually contact them on WhatsApp if desired.
+
+---
+
+# n8n Integration
+
+Almost the entire backend automation currently runs inside n8n.
+
+If there are MCPs, integrations, or tools that allow direct interaction with n8n workflows:
+
+* let me know
+* help configure them
+* use them if appropriate
+* modify workflow nodes directly whenever that is the best solution
+
+If configuration is required, explain each step.
+
+---
+
+# Product Import Flow
+
+Current process:
+
+The client uploads a CSV.
+
+n8n:
+
+* parses the CSV
+* imports products into Supabase
+
+The application always fetches products using the newest import (`created_at`) and ignores previous imports.
+
+When a product is reserved:
+
+`status = false`
+
+This prevents reserved products from appearing.
+
+Understand this workflow completely before modifying it.
+
+---
+
+# New Business Requirement
+
+There are now two customer types.
+
+## Reseller
+
+Current behavior remains.
+
+When a reseller orders:
+
+* reserve the product immediately
+* mark it unavailable
+* remove it from searches
+
+Reason:
+
+Products are delivered the same day.
+
+---
+
+## Regular Customer
+
+Behavior changes.
+
+When a regular customer places an order:
+
+Do **not** reserve inventory immediately.
+
+The owner usually has enough time to source the product later.
+
+Design the best inventory strategy for this scenario.
+
+If necessary, introduce concepts like:
+
+* inventory allocation
+* soft reservations
+* pending reservations
+* reservation expiration
+* confirmation before stock deduction
+
+Choose the architecture that scales best and explain why.
+
+---
+
+# UI / UX Improvements
+
+The frontend should receive a significant redesign.
+
+The website should feel like a real, modern online store instead of just a list of products.
+
+Use whichever skill you consider most appropriate:
+
+* **impeccable**
+* **frontend-design**
+
+Focus on creating a professional shopping experience.
+
+Improve areas such as:
+
+* product cards
+* product images
+* product descriptions
+* spacing
+* typography
+* colors
+* responsiveness
+* visual hierarchy
+* loading states
+* empty states
+* animations where appropriate
+* accessibility
+
+Implement a modern storefront with features like:
+
+* category filters
+* search
+* sorting
+* product badges
+* stock indicators
+* responsive grid layout
+* improved product details
+* better checkout flow
+* cleaner order confirmation
+* improved navigation
+
+Customers should immediately recognize it as an e-commerce website.
+
+Keep the visual language consistent with the existing project unless a better design system is justified.
+
+---
+
+# Architecture Review
+
+Before implementing anything:
+
+Identify:
+
+* edge cases
+* race conditions
+* inventory consistency problems
+* authentication concerns
+* scalability issues
+* database improvements
+* performance optimizations
+
+If better solutions exist, explain them first.
+
+---
+
+# Development Process
+
+Work incrementally.
+
+For every major feature:
+
+1. Analyze
+2. Explain
+3. Implement
+4. Validate
+5. Continue
+
+Avoid assumptions whenever the repository can answer the question.
+
+Reuse existing code whenever possible.
+
+Keep the project clean, maintainable, and scalable.
+
+---
+
+# Brainstorming
+
+Feel free to brainstorm additional improvements regarding:
+
+* authentication
+* inventory
+* orders
+* admin panel
+* database schema
+* UI
+* UX
+* scalability
+* security
+* performance
+
+Explain the benefits before implementing any improvements beyond the requested scope.
+
+---
+
+# Your Goal
+
+Deliver a scalable replacement for the current WhatsApp-dependent architecture while significantly improving authentication, inventory management, order workflows, admin tools, and the overall customer shopping experience.
+
+---
+
+# Result
+
+Provide:
+
+* Architecture analysis
+* Implementation plan
+* Database changes
+* n8n workflow changes
+* UI/UX improvements
+* Code implementation
+* Testing checklist
+* Migration steps
+* Risks and trade-offs
+
+---
+
+# Constraints
+
+If any architectural decision is unclear, ask questions before implementing.
+
+Prefer extending the current system instead of rewriting it.
+
+Maintain backward compatibility whenever possible.
+
+---
+
+# Context
+
+You have access to the repository.
+
+Read `CLAUDE.md`, inspect the existing codebase, and fully understand how Nuxt.js, Supabase, WAHA, n8n, product imports, authentication, and orders currently work before making any changes.
